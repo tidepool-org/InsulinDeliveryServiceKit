@@ -133,6 +133,31 @@ class MockInsulinDeliveryPumpTests: XCTestCase {
         XCTAssertTrue(spy.activatedSeen)
     }
 
+    /// Invalidating the key drops the session, and every delegate update during it must already say so:
+    /// the host mirrors the flag on each update and used to catch a stale "established" one line early.
+    func testInvalidateKeyReportsSecurityDroppedToTheDelegate() {
+        final class Spy: MockInsulinDeliveryPumpDelegate {
+            var updates = 0
+            var establishedSeen = false
+            func mockPumpDidUpdate(_ pump: MockInsulinDeliveryPump) {
+                updates += 1
+                establishedSeen = establishedSeen || pump.authorizationStatusCharacteristic.isSecurityEstablished
+            }
+        }
+        pump.sharedKeyData = Data(repeating: 0xAB, count: 16)
+        pump.isSecurityEstablished = true
+        let spy = Spy()
+        pump.delegate = spy
+
+        pump.invalidateKey()
+
+        XCTAssertNil(pump.sharedKeyData)
+        XCTAssertFalse(pump.isSecurityEstablished)
+        XCTAssertNil(pump.currentKeyID)
+        XCTAssertGreaterThan(spy.updates, 0)
+        XCTAssertFalse(spy.establishedSeen)
+    }
+
     func testBasalProfileBlockZeroIsIgnored() {
         pump.resetBasalProfile()
         pump.updateBasalProfile(basalSegment: BasalSegment(index: 0, rate: 1, duration: .hours(24)))
