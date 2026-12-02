@@ -635,7 +635,7 @@ open class InsulinDeliveryService: IDPumpComms {
         if shouldSendBeepRequest {
             sendBeepRequest()
         } else if acControlPoint.hasRequestToSend {
-            sendNextSecureRequestToACControlPoint()
+            sendNextRequestToACControlPoint()
         } else if idCommand.hasRequestToSend {
             sendNextRequestToInsulinDeliveryCommandControlPoint()
         } else if idStatusReader.hasRequestToSend {
@@ -697,23 +697,24 @@ open class InsulinDeliveryService: IDPumpComms {
     }
 
     //MARK: Authorization Control Service Requests
-    func sendNextSecureRequestToACControlPoint() {
+    /// ACS control point requests are plain writes to the control point characteristic, the same
+    /// path pairing uses; the control point is not a protected resource.
+    func sendNextRequestToACControlPoint() {
         guard let (request, completion) = acControlPoint.nextRequestToSend() else { return }
 
         let procedureID = acControlPoint.procedureIDForRequest(request)
-        loggingDelegate?.logSendEvent("Procedure \(procedureID), raw request: \(request.toHexString())")
-        acControlPoint.procedureRunning = sendSecureRequest(request, to: getResourceHandle(for: ACCharacteristicUUID.controlPoint.cbUUID)) { [weak self] result in
-            guard let self = self else { return }
-            switch result {
-            case .failure(let error):
-                self.acControlPoint.procedureRunning = error == .procedureInProgress
-                if error != .procedureInProgress {
-                    // if there is a procedure in progress, this procedure is queued and will be requested later
-                    self.reportErrorToPendingCompletion(error, forProcedureID: procedureID, completion)
-                }
-            default:
-                break
+        guard let peripheralManager = peripheralManager else {
+            loggingDelegate?.logErrorEvent("Cannot send \(procedureID). No peripheral manager")
+            if let opcode = request.first.flatMap({ ACControlPointOpcode(rawValue: $0) }) {
+                _ = acControlPoint.completeProcedure(opcode)
             }
+            reportErrorToPendingCompletion(.deviceNotReady, forProcedureID: procedureID, completion)
+            return
+        }
+
+        loggingDelegate?.logSendEvent("Procedure \(procedureID), raw request: \(request.toHexString())")
+        peripheralManager.perform { [weak self] peripheralManager in
+            self?.acControlPoint.sendNextRequest(peripheralManager, timeout: 10)
         }
     }
 

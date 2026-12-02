@@ -270,6 +270,31 @@ class InsulinDeliveryServiceTests: XCTestCase {
         XCTAssertEqual(pump.idCommand.e2eCounter, 1)
     }
     
+    func testInvalidateKeyIsAPlainControlPointWrite() {
+        // The ACS control point is not a protected resource: with no resource handle for it,
+        // the request must still go out and complete on the plain control point response.
+        pumpState.uuidToHandleMap[ACCharacteristicUUID.controlPoint.cbUUID] = nil
+        setUpGeneralPump(isAuthenticated: true)
+        let testExpectation = XCTestExpectation(description: #function)
+
+        pump.invalidateKey { result in
+            switch result {
+            case .success:
+                testExpectation.fulfill()
+            case .failure(let error):
+                XCTFail("invalidate key failed: \(error)")
+            }
+        }
+
+        var response = Data(ACControlPointOpcode.responseCode.rawValue)
+        response.append(ACControlPointOpcode.invalidateKey.rawValue)
+        response.append(ACControlPointResponseCode.success.rawValue)
+        pump.manageACControlPointResponse(response: response, isSegmented: false)
+
+        wait(for: [testExpectation], timeout: 1)
+        XCTAssertFalse(acControlPoint.hasRequestToSend)
+    }
+
     func testPrepareForNewPump() {
         setUpGeneralPump()
 
