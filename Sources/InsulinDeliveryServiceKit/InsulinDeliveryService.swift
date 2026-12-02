@@ -1844,6 +1844,10 @@ extension InsulinDeliveryService: BluetoothManagerDelegate {
     private func startAuthentication(with peripheralManager: PeripheralManager) {
         loggingDelegate?.logSendEvent("Preparing for pump authentication.")
         delegate?.pumpConnectionStatusChanged(self)
+        // No session key means a full exchange, however many times this handler has already run one.
+        if !securityManager.applicationSecurityEstablished {
+            acControlPoint.willExchangeParentKey = true
+        }
         acControlPoint.queueConfigurationRequests()
         loggingDelegate?.logSendEvent("Starting pump authentication.")
         loggingDelegate?.logSendEvent("Procedure \(String(describing: acControlPoint.procedureIDForNextRequest()))")
@@ -2213,9 +2217,13 @@ extension InsulinDeliveryService: BluetoothManagerDelegate {
 
 //MARK: - Security Manager Delegation
 extension InsulinDeliveryService: SecurityManagerDelegate {
+    /// With no key held, the next authentication has to derive one: BluetoothCommonKit only queues the ECDH
+    /// steps while `willExchangeParentKey` is set and clears it after the first exchange, so a pump object that
+    /// unpaired and paired again within one run would otherwise only re-sync the nonce and wait forever.
     public func deleteStoredKey() {
         sharedKeyData = nil
         securityManager.configuration.resetSequenceNumber()
+        acControlPoint.willExchangeParentKey = true
     }
     
     public func securityManagerDidEstablishedSecurity(_ securityManager: SecurityManager) {
