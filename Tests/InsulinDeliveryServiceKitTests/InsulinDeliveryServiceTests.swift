@@ -86,7 +86,18 @@ class InsulinDeliveryServiceTests: XCTestCase {
         pump.setOOBString(oobString)
         XCTAssertEqual(securityManager.configuration.oobRandomNumber, oobData)
     }
-    
+
+    /// The control point runs the ECDH steps only while `willExchangeParentKey` is set and clears it after the
+    /// first exchange; dropping the key must arm it again or the next pairing stalls after configuration.
+    func testDeleteStoredKeyArmsNextKeyExchange() {
+        setUpGeneralPump()
+        acControlPoint.willExchangeParentKey = false
+
+        pump.deleteStoredKey()
+
+        XCTAssertTrue(acControlPoint.willExchangeParentKey)
+    }
+
     func testInitializationWithState() {
         setUpGeneralPump()
 

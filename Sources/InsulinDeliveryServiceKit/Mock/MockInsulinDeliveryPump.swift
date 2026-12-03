@@ -1314,8 +1314,10 @@ extension MockInsulinDeliveryPump: ACControlPointDelegate {
     public func invalidateKey() {
         // Drops the key and resets the nonce sequence, matching the client's deleteStoredKey() and the mock sensor.
         // removeAll() left an empty key behind, which still counted as established.
-        securityManager.prepareForDeactivation()
+        // The flag goes first: clearing the key notifies the delegate, which must not see a stale "established".
         isSecurityEstablished = false
+        securityManager.prepareForDeactivation()
+        delegate?.mockPumpDidUpdate(self)
     }
 
     public func sendSecureIndication(_ message: Data, to resourceHandle: ResourceHandle) {
