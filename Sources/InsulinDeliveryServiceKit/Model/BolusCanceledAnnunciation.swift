@@ -31,13 +31,15 @@ public struct BolusCanceledAnnunciation: Annunciation {
         return [partialAmountString, programmedAmountString]
     }
     
-    public init(identifier: AnnunciationIdentifier,
-                auxiliaryData: Data,
-                status: AnnunciationStatus = .pending)
+    /// nil when the auxiliary data does not hold a complete canceled-bolus status.
+    public init?(identifier: AnnunciationIdentifier,
+                 auxiliaryData: Data,
+                 status: AnnunciationStatus = .pending)
     {
+        guard let bolusDeliveryStatus = BolusDeliveryStatus.canceledBolusStatus(from: auxiliaryData) else { return nil }
         self.identifier = identifier
         self.status = status
-        self.bolusDeliveryStatus = BolusDeliveryStatus.bolusDeliveryStatus(from: auxiliaryData)
+        self.bolusDeliveryStatus = bolusDeliveryStatus
         self.auxiliaryData = auxiliaryData
     }
 
@@ -65,7 +67,13 @@ extension BolusDeliveryStatus {
         return auxiliaryData
     }
     
-    static func bolusDeliveryStatus(from auxiliaryData: Data) -> BolusDeliveryStatus {
+    /// Bolus ID, type + padding, programmed and delivered amounts.
+    static let canceledAuxiliaryDataLength = 8
+
+    /// nil when the auxiliary data is shorter than the fields it must carry.
+    static func canceledBolusStatus(from auxiliaryData: Data) -> BolusDeliveryStatus? {
+        guard auxiliaryData.count >= canceledAuxiliaryDataLength else { return nil }
+
         var index = 0
         let bolusID = auxiliaryData[auxiliaryData.startIndex.advanced(by: index)...].to(BolusID.self)
         index += 2

@@ -141,24 +141,10 @@ extension BolusDeliveryStatus {
 }
     
 public extension BolusDeliveryStatus {
-    static func canceledBolusStatus(auxiliaryData: Data, at now: Date = Date()) -> BolusDeliveryStatus {
-        var index = 0
-        let bolusID = auxiliaryData[auxiliaryData.startIndex.advanced(by: index)...].to(BolusID.self)
-        index += 2
-        
-        let bolusType = BolusType(rawValue: auxiliaryData[auxiliaryData.startIndex.advanced(by: index)...].to(UInt8.self)) ?? .undetermined
-        index += 2
-        
-        let insulinProgrammed = Data(auxiliaryData[auxiliaryData.startIndex.advanced(by: index)...].to(SFLOAT.self)).sfloatToDouble()
-        index += 2
-        
-        let insulinDelivered = Data(auxiliaryData[auxiliaryData.startIndex.advanced(by: index)...].to(SFLOAT.self)).sfloatToDouble()
-
-        return BolusDeliveryStatus(id: bolusID,
-                                   progressState: .canceled,
-                                   type: bolusType,
-                                   insulinProgrammed: insulinProgrammed,
-                                   insulinDelivered: insulinDelivered,
-                                   endTime: now)
+    /// nil when the auxiliary data does not hold a complete canceled-bolus status.
+    static func canceledBolusStatus(auxiliaryData: Data, at now: Date = Date()) -> BolusDeliveryStatus? {
+        guard var status = canceledBolusStatus(from: auxiliaryData) else { return nil }
+        status.endTime = now
+        return status
     }
 }

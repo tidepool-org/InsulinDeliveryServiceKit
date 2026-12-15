@@ -610,6 +610,68 @@ class InsulinDeliveryServiceTests: XCTestCase {
         XCTAssertTrue(completionCalled)
     }
 
+    func testBolusCanceledAnnunciationWithoutAuxiliaryDataIsIgnored() {
+        let activeBolus = BolusDeliveryStatus(id: 10, progressState: .inProgress, type: .fast, insulinProgrammed: 2, insulinDelivered: 0.5)
+        bolusManager = BolusManager(activeBolusDeliveryStatus: activeBolus)
+        var receivedError: DeviceCommError?
+        let cancelBolusCompletion: BolusDeliveryStatusCompletion = { result in
+            switch result {
+            case .success(_):
+                XCTAssert(false)
+            case .failure(let error):
+                receivedError = error
+                self.completionCalled = true
+            }
+        }
+        pump = InsulinDeliveryService(bluetoothManager: bluetoothManager,
+                                      bolusManager: bolusManager,
+                                      basalManager: BasalManager(),
+                                      pumpHistoryEventManager: pumpHistoryEventManager,
+                                      securityManager: securityManager,
+                                      acControlPoint: acControlPoint,
+                                      acData: acData,
+                                      state: IDPumpState(),
+                                      pendingAnnunciationCompletions: [IDCommandControlPointOpcode.cancelBolus.procedureID: cancelBolusCompletion])
+        pump.delegate = self
+
+        // a bolus canceled annunciation carrying no aux info at all
+        var cancelBolusAnnunication = Data(AnnunciationStatusFlag.presentAnnunciation.rawValue)
+        cancelBolusAnnunication.append(UInt16(1))
+        cancelBolusAnnunication.append(AnnunciationType.bolusCanceled.rawValue)
+        cancelBolusAnnunication.append(AnnunciationStatus.pending.rawValue)
+        cancelBolusAnnunication.append(UInt8(1)) // E2ECounter
+        cancelBolusAnnunication = cancelBolusAnnunication.appendingCRC()
+
+        pump.manageInsulinDeliveryAnnunciationStatusData(cancelBolusAnnunication)
+
+        XCTAssertTrue(completionCalled)
+        XCTAssertEqual(receivedError, .invalidFormat)
+        XCTAssertTrue(annunciationsIssued.isEmpty)
+        XCTAssertEqual(bolusManager.activeBolusDeliveryStatus.progressState, .inProgress)
+        XCTAssertEqual(bolusManager.activeBolusDeliveryStatus.id, 10)
+
+        // the pending completion was consumed: a later well-formed annunciation must not call it again
+        completionCalled = false
+        let flags = AnnunciationStatusFlag.init(arrayLiteral: [.presentAnnunciation, .presentAuxInfo1, .presentAuxInfo2, .presentAuxInfo3, .presentAuxInfo4])
+        cancelBolusAnnunication = Data(flags.rawValue)
+        cancelBolusAnnunication.append(UInt16(2))
+        cancelBolusAnnunication.append(AnnunciationType.bolusCanceled.rawValue)
+        cancelBolusAnnunication.append(AnnunciationStatus.pending.rawValue)
+        cancelBolusAnnunication.append(BolusID(10))
+        cancelBolusAnnunication.append(BolusType.fast.rawValue)
+        cancelBolusAnnunication.append(UInt8(0x00))
+        cancelBolusAnnunication.append(2.0.sfloat)
+        cancelBolusAnnunication.append(0.5.sfloat)
+        cancelBolusAnnunication.append(UInt8(2)) // E2ECounter
+        cancelBolusAnnunication = cancelBolusAnnunication.appendingCRC()
+
+        pump.manageInsulinDeliveryAnnunciationStatusData(cancelBolusAnnunication)
+
+        XCTAssertFalse(completionCalled)
+        XCTAssertEqual(annunciationsIssued.count, 1)
+        XCTAssertEqual((annunciationsIssued.first as? BolusCanceledAnnunciation)?.bolusDeliveryStatus.id, 10)
+    }
+
     func testHandleBolusCanceledResponse() {
         let testExpectation = expectation(description: #function)
         var expectedBolusDeliveryStatus: BolusDeliveryStatus?
