@@ -1767,13 +1767,17 @@ open class InsulinDeliveryService: IDPumpComms {
                 // pending and snoozed annunciations are considered active and need user confirmation
                 switch annunciation.type {
                 case .bolusCanceled:
-                    let bolusCanceledAnnunciation = BolusCanceledAnnunciation(identifier: annunciation.identifier, auxiliaryData: annunciation.auxiliaryData)
+                    let pendingCancelCompletion = lockedPendingAnnunciationCompletions.value[IDCommandControlPointOpcode.cancelBolus.procedureID] as? BolusDeliveryStatusCompletion
+                    removePendingAnnunciationCompletion(forProcedureID: IDCommandControlPointOpcode.cancelBolus.procedureID)
+                    guard let bolusCanceledAnnunciation = BolusCanceledAnnunciation(identifier: annunciation.identifier, auxiliaryData: annunciation.auxiliaryData) else {
+                        // Without the canceled bolus details the annunciation cannot be acted on; drop it rather than guess.
+                        loggingDelegate?.logErrorEvent("Ignoring bolus canceled annunciation \(annunciation.identifier) with malformed aux data: \(annunciation.auxiliaryData.toHexString())")
+                        pendingCancelCompletion?(.failure(.invalidFormat))
+                        return
+                    }
                     let bolusDeliveryStatus = bolusCanceledAnnunciation.bolusDeliveryStatus
                     bolusManager.activeBolusDeliveryCanceled(canceledBolusDeliveryStatus: bolusDeliveryStatus)
-                    if let completion = lockedPendingAnnunciationCompletions.value[IDCommandControlPointOpcode.cancelBolus.procedureID] as? BolusDeliveryStatusCompletion {
-                        completion(.success(bolusDeliveryStatus))
-                    }
-                    removePendingAnnunciationCompletion(forProcedureID: IDCommandControlPointOpcode.cancelBolus.procedureID)
+                    pendingCancelCompletion?(.success(bolusDeliveryStatus))
                     annunciationToDeliver = bolusCanceledAnnunciation
                 case .reservoirLow:
                     guard let currentReservoirWarningLevel = state.deviceInformation?.reservoirLevelWarningThresholdInUnits else {
